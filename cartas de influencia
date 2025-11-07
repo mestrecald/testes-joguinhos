@@ -1,0 +1,825 @@
+import pygame
+import random
+import sys
+import os
+from pygame import mixer
+
+# Inicialização do Pygame
+pygame.init()
+mixer.init()
+
+# Configurações da tela
+LARGURA, ALTURA = 1200, 800
+TELA = pygame.display.set_mode((LARGURA, ALTURA))
+pygame.display.set_caption("Duelo de Influências")
+
+# Cores
+BRANCO = (255, 255, 255)
+PRETO = (0, 0, 0)
+VERMELHO = (220, 60, 60)
+VERDE = (60, 180, 60)
+AZUL = (60, 100, 220)
+AMARELO = (220, 200, 60)
+CINZA = (180, 180, 180)
+CINZA_ESCURO = (100, 100, 100)
+DOURADO = (255, 215, 0)
+
+# Fontes
+FONTE_PEQUENA = pygame.font.SysFont('arial', 20)
+FONTE_MEDIA = pygame.font.SysFont('arial', 28)
+FONTE_GRANDE = pygame.font.SysFont('arial', 36)
+FONTE_TITULO = pygame.font.SysFont('arial', 48, bold=True)
+
+# Carregar imagens (placeholder - você precisará criar essas imagens)
+def carregar_imagens():
+    imagens = {}
+    
+    # Criar imagens placeholder para cartas
+    for naipe in ['ouros', 'espadas', 'paus', 'copas']:
+        for valor in range(2, 11):
+            chave = f"{valor}_{naipe}"
+            imagens[chave] = criar_imagem_carta_placeholder(str(valor), naipe)
+        
+        for figura in ['valete', 'dama', 'rei']:
+            chave = f"{figura}_{naipe}"
+            imagens[chave] = criar_imagem_carta_placeholder(figura.capitalize(), naipe)
+        
+        chave = f"as_{naipe}"
+        imagens[chave] = criar_imagem_carta_placeholder("Ás", naipe)
+    
+    # Curingas
+    imagens['curinga'] = criar_imagem_carta_placeholder("Curinga", "curinga")
+    
+    # Botões
+    imagens['btn_jogar'] = criar_botao_placeholder("JOGAR CARTA", VERDE)
+    imagens['btn_passar'] = criar_botao_placeholder("PASSAR", CINZA)
+    imagens['btn_menu'] = criar_botao_placeholder("MENU", AZUL)
+    imagens['btn_novo_jogo'] = criar_botao_placeholder("NOVO JOGO", VERDE)
+    
+    # Background
+    imagens['background'] = criar_background()
+    
+    return imagens
+
+def criar_imagem_carta_placeholder(valor, naipe):
+    superficie = pygame.Surface((100, 150))
+    
+    # Cor base baseada no naipe
+    if naipe == 'ouros':
+        cor = DOURADO
+    elif naipe == 'espadas':
+        cor = CINZA
+    elif naipe == 'paus':
+        cor = (100, 70, 30)  # Marrom
+    elif naipe == 'copas':
+        cor = VERMELHO
+    else:  # curinga
+        cor = (160, 40, 200)  # Roxo
+    
+    superficie.fill(BRANCO)
+    pygame.draw.rect(superficie, cor, (5, 5, 90, 140), 2)
+    pygame.draw.rect(superficie, cor, (10, 10, 80, 130), 0)
+    
+    # Texto do valor
+    texto = FONTE_MEDIA.render(str(valor), True, PRETO)
+    texto_rect = texto.get_rect(center=(50, 30))
+    superficie.blit(texto, texto_rect)
+    
+    # Texto do naipe
+    naipe_texto = FONTE_PEQUENA.render(naipe.upper(), True, PRETO)
+    naipe_rect = naipe_texto.get_rect(center=(50, 75))
+    superficie.blit(naipe_texto, naipe_rect)
+    
+    return superficie
+
+def criar_botao_placeholder(texto, cor):
+    superficie = pygame.Surface((200, 50))
+    superficie.fill(cor)
+    pygame.draw.rect(superficie, PRETO, (0, 0, 200, 50), 2)
+    
+    texto_surf = FONTE_MEDIA.render(texto, True, BRANCO)
+    texto_rect = texto_surf.get_rect(center=(100, 25))
+    superficie.blit(texto_surf, texto_rect)
+    
+    return superficie
+
+def criar_background():
+    superficie = pygame.Surface((LARGURA, ALTURA))
+    superficie.fill((30, 30, 60))  # Azul escuro
+    
+    # Adicionar padrão de tabuleiro
+    for x in range(0, LARGURA, 100):
+        for y in range(0, ALTURA, 100):
+            pygame.draw.rect(superficie, (40, 40, 80), (x, y, 100, 100), 1)
+    
+    return superficie
+
+# Classes do jogo
+class Carta:
+    def __init__(self, naipe, valor, nome):
+        self.naipe = naipe
+        self.valor = valor
+        self.nome = nome
+        self.valor_numerico = self.calcular_valor_numerico()
+        self.virada = False
+        self.selecionada = False
+    
+    def calcular_valor_numerico(self):
+        if self.nome in ['2', '3', '4', '5', '6', '7', '8', '9', '10']:
+            return int(self.nome)
+        elif self.nome == 'Ás':
+            return 14
+        elif self.nome in ['Valete', 'Dama', 'Rei']:
+            return 11 if self.nome == 'Valete' else 12 if self.nome == 'Dama' else 13
+        else:  # Curinga
+            return 15
+    
+    def valor_atributo(self):
+        if self.nome in ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'Ás']:
+            return 1
+        elif self.nome in ['Valete', 'Dama', 'Rei']:
+            return 2
+        else:  # Curinga
+            return 3
+    
+    def __str__(self):
+        return f"{self.nome} de {self.naipe}"
+
+class Baralho:
+    def __init__(self):
+        self.cartas = []
+        self.inicializar_baralho()
+    
+    def inicializar_baralho(self):
+        naipes = ['Ouros', 'Espadas', 'Paus', 'Copas']
+        valores = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'Valete', 'Dama', 'Rei', 'Ás']
+        
+        for naipe in naipes:
+            for valor in valores:
+                self.cartas.append(Carta(naipe, valor, valor))
+        
+        # Adicionar curingas
+        for _ in range(2):
+            self.cartas.append(Carta('Curinga', 'Curinga', 'Curinga'))
+        
+        self.embaralhar()
+    
+    def embaralhar(self):
+        random.shuffle(self.cartas)
+    
+    def comprar(self):
+        if len(self.cartas) > 0:
+            return self.cartas.pop()
+        return None
+    
+    def __len__(self):
+        return len(self.cartas)
+
+class Personagem:
+    def __init__(self, nome, ia=False):
+        self.nome = nome
+        self.ia = ia
+        self.atributos = {
+            'Manipulação': None,
+            'Criação': None,
+            'Controle': None,
+            'Combate': None
+        }
+        self.classe = None
+        self.classe_naipe = None
+        self.marcadores = 5
+        self.mao = []
+        self.descarte = []
+        self.carta_jogada = None
+    
+    def definir_atributo(self, atributo, carta):
+        self.atributos[atributo] = carta
+    
+    def definir_classe(self, carta):
+        self.classe = carta
+        self.classe_naipe = carta.naipe
+    
+    def calcular_pontos_atributos(self):
+        return sum(carta.valor_atributo() for carta in self.atributos.values() if carta)
+    
+    def aplicar_bonus_classe(self):
+        if self.classe_naipe == 'Copas':
+            self.marcadores += 3
+    
+    def comprar_carta(self, baralho, quantidade=1):
+        for _ in range(quantidade):
+            carta = baralho.comprar()
+            if carta:
+                self.mao.append(carta)
+    
+    def descartar_carta(self, carta):
+        if carta in self.mao:
+            self.mao.remove(carta)
+            self.descarte.append(carta)
+            return True
+        return False
+    
+    def tem_carta_na_mao(self):
+        return len(self.mao) > 0
+    
+    def escolher_carta_ia(self, papel, estado_jogo):
+        # IA básica - escolhe a carta com maior valor numérico
+        if not self.mao:
+            return None
+        
+        # Se for atacante, escolhe a carta mais forte
+        if papel == "atacante":
+            return max(self.mao, key=lambda c: c.valor_numerico)
+        # Se for defensor, escolhe a carta mais forte que não seja muito fraca
+        else:
+            # Tenta prever a carta do atacante (simulação simples)
+            carta_mais_forte = max(self.mao, key=lambda c: c.valor_numerico)
+            carta_mais_fraca = min(self.mao, key=lambda c: c.valor_numerico)
+            
+            # Se tiver uma carta com valor médio, usa ela
+            cartas_ordenadas = sorted(self.mao, key=lambda c: c.valor_numerico)
+            if len(cartas_ordenadas) >= 3:
+                return cartas_ordenadas[1]  # Carta do meio
+            else:
+                return carta_mais_forte
+
+class Jogo:
+    def __init__(self, modo_single_player=False):
+        self.baralho = Baralho()
+        self.jogadores = []
+        self.mediador_carta = None
+        self.hierarquia_naipes = {'Ouros': 4, 'Espadas': 3, 'Paus': 2, 'Copas': 1}
+        self.turno = 0
+        self.atacante_idx = 0
+        self.estado = "menu"  # menu, construcao, jogo, fim
+        self.modo_single_player = modo_single_player
+        self.mensagem = ""
+        self.mensagem_tempo = 0
+        self.carta_selecionada = None
+        self.aguardando_confirmacao = False
+        self.acao_pendente = None
+    
+    def adicionar_jogador(self, nome, ia=False):
+        jogador = Personagem(nome, ia)
+        self.jogadores.append(jogador)
+        return jogador
+    
+    def definir_mensagem(self, mensagem, duracao=3000):
+        self.mensagem = mensagem
+        self.mensagem_tempo = duracao
+    
+    def construir_personagem_automatico(self, jogador):
+        # IA constrói personagem automaticamente
+        cartas_construcao = [self.baralho.comprar() for _ in range(8)]
+        
+        # Ordenar cartas por valor de atributo (curingas primeiro, depois figuras)
+        cartas_construcao.sort(key=lambda c: c.valor_atributo(), reverse=True)
+        
+        # Definir atributos com as melhores cartas
+        atributos = ['Manipulação', 'Criação', 'Controle', 'Combate']
+        for atributo in atributos:
+            if cartas_construcao:
+                jogador.definir_atributo(atributo, cartas_construcao.pop(0))
+        
+        # Definir classe com a próxima melhor carta
+        if cartas_construcao:
+            jogador.definir_classe(cartas_construcao.pop(0))
+        
+        # Cartas restantes vão para a mão inicial
+        jogador.mao = cartas_construcao
+        jogador.aplicar_bonus_classe()
+    
+    def comprar_cartas_turno(self):
+        for jogador in self.jogadores:
+            quantidade_base = 3
+            
+            # Aplicar bônus de classe
+            if jogador.classe_naipe == 'Ouros':
+                quantidade_base += 2
+            
+            jogador.comprar_carta(self.baralho, quantidade_base)
+            
+            # Limitar mão a 5 cartas (IA descarta automaticamente)
+            if jogador.ia:
+                while len(jogador.mao) > 5:
+                    # IA descarta a carta mais fraca
+                    carta_mais_fraca = min(jogador.mao, key=lambda c: c.valor_numerico)
+                    jogador.descartar_carta(carta_mais_fraca)
+    
+    def revelar_mediador(self):
+        self.mediador_carta = self.baralho.comprar()
+        if not self.mediador_carta:
+            self.reciclar_descarte()
+            self.mediador_carta = self.baralho.comprar()
+        
+        return self.mediador_carta
+    
+    def reciclar_descarte(self):
+        todas_cartas = []
+        for jogador in self.jogadores:
+            todas_cartas.extend(jogador.descarte)
+            jogador.descarte = []
+        
+        self.baralho.cartas = todas_cartas
+        self.baralho.embaralhar()
+        self.definir_mensagem("Descarte reciclado e embaralhado!")
+    
+    def aplicar_efeitos_especiais(self, carta_atacante, carta_defensor, jogador_atacante, jogador_defensor):
+        resultado_efeito = None
+        
+        # Efeito Ás
+        if carta_atacante.nome == 'Ás' and carta_defensor.nome != 'Ás':
+            resultado_efeito = 'atacante'
+            self.definir_mensagem("Ás do Atacante vence automaticamente!")
+        elif carta_defensor.nome == 'Ás' and carta_atacante.nome != 'Ás':
+            resultado_efeito = 'defensor'
+            self.definir_mensagem("Ás do Defensor vence automaticamente!")
+        
+        # Efeito Valete
+        if carta_atacante.nome == 'Valete':
+            self.definir_mensagem("Valete do Atacante ignora efeitos de naipes e do mediador!")
+        if carta_defensor.nome == 'Valete':
+            self.definir_mensagem("Valete do Defensor ignora efeitos de naipes e do mediador!")
+        
+        # Efeito Dama
+        if carta_atacante.nome == 'Dama':
+            self.definir_mensagem("Dama do Atacante dobra efeitos de naipes!")
+        if carta_defensor.nome == 'Dama':
+            self.definir_mensagem("Dama do Defensor dobra efeitos de naipes!")
+        
+        # Efeito Rei (simplificado para IA)
+        if carta_atacante.nome == 'Rei' and not jogador_atacante.ia:
+            self.definir_mensagem("Rei do Atacante: clique para ver alternativa do mediador")
+            self.aguardando_confirmacao = True
+            self.acao_pendente = 'rei_atacante'
+        
+        if carta_defensor.nome == 'Rei' and not jogador_defensor.ia:
+            self.definir_mensagem("Rei do Defensor: clique para ver alternativa do mediador")
+            self.aguardando_confirmacao = True
+            self.acao_pendente = 'rei_defensor'
+        
+        # Efeito Curinga (simplificado para IA)
+        if carta_atacante.nome == 'Curinga' and not jogador_atacante.ia:
+            self.definir_mensagem("Curinga do Atacante: clique para escolher naipe")
+            self.aguardando_confirmacao = True
+            self.acao_pendente = 'curinga_atacante'
+        
+        if carta_defensor.nome == 'Curinga' and not jogador_defensor.ia:
+            self.definir_mensagem("Curinga do Defensor: clique para escolher naipe")
+            self.aguardando_confirmacao = True
+            self.acao_pendente = 'curinga_defensor'
+        
+        return resultado_efeito
+    
+    def calcular_valor_efetivo(self, carta, jogador, eh_atacante):
+        valor_base = carta.valor_numerico
+        
+        # Determinar carta do oponente
+        if eh_atacante:
+            carta_oponente = self.jogadores[1 - self.atacante_idx].carta_jogada
+        else:
+            carta_oponente = self.jogadores[self.atacante_idx].carta_jogada
+        
+        # Aplicar efeito de hierarquia de naipes (se não for Valete)
+        if (carta.naipe != 'Curinga' and carta_oponente and carta_oponente.naipe != 'Curinga' and
+            carta.nome != 'Valete' and carta_oponente.nome != 'Valete'):
+            
+            if self.hierarquia_naipes.get(carta.naipe, 0) > self.hierarquia_naipes.get(carta_oponente.naipe, 0):
+                valor_base *= 2
+                self.definir_mensagem(f"Vantagem de naipe! {carta.naipe} > {carta_oponente.naipe}")
+        
+        # Aplicar efeito Dama
+        if carta.nome == 'Dama':
+            if self.hierarquia_naipes.get(carta.naipe, 0) > self.hierarquia_naipes.get(carta_oponente.naipe, 0):
+                valor_base *= 2
+                self.definir_mensagem(f"Efeito Dama dobrou novamente o valor!")
+        
+        return valor_base
+    
+    def resolver_disputa(self, carta_atacante, carta_defensor, jogador_atacante, jogador_defensor):
+        self.definir_mensagem("=== RESOLUÇÃO DA DISPUTA ===")
+        
+        # Aplicar efeitos especiais primeiro
+        resultado_efeito = self.aplicar_efeitos_especiais(carta_atacante, carta_defensor, jogador_atacante, jogador_defensor)
+        if resultado_efeito:
+            return resultado_efeito
+        
+        # Se há ação pendente, aguardar resolução
+        if self.aguardando_confirmacao:
+            return None
+        
+        # Calcular valores efetivos
+        valor_atacante = self.calcular_valor_efetivo(carta_atacante, jogador_atacante, True)
+        valor_defensor = self.calcular_valor_efetivo(carta_defensor, jogador_defensor, False)
+        valor_mediador = self.mediador_carta.valor_numerico if self.mediador_carta else 0
+        
+        self.definir_mensagem(f"Valores: Atacante={valor_atacante}, Defensor={valor_defensor}, Mediador={valor_mediador}")
+        
+        # Lógica de resolução
+        if valor_atacante > valor_defensor and valor_atacante > valor_mediador:
+            return 'atacante'
+        elif valor_defensor > valor_atacante and valor_defensor > valor_mediador:
+            return 'defensor'
+        else:
+            return 'ambos_perdem'
+    
+    def aplicar_resultado(self, resultado, jogador_atacante, jogador_defensor):
+        dano_base = 2
+        
+        if resultado == 'atacante':
+            # Aplicar bônus/penalidades da classe Espada
+            if jogador_atacante.classe_naipe == 'Espada':
+                dano_base += 1
+                self.definir_mensagem("Bônus Espada: +1 dano!")
+            if jogador_defensor.classe_naipe == 'Espada':
+                dano_base -= 1
+                self.definir_mensagem("Redução Espada: -1 dano!")
+            
+            jogador_defensor.marcadores = max(0, jogador_defensor.marcadores - dano_base)
+            self.definir_mensagem(f"{jogador_atacante.nome} vence! {jogador_defensor.nome} perde {dano_base} marcadores.")
+            
+        elif resultado == 'defensor':
+            # Aplicar bônus/penalidades da classe Espada
+            if jogador_defensor.classe_naipe == 'Espada':
+                dano_base += 1
+                self.definir_mensagem("Bônus Espada: +1 dano!")
+            if jogador_atacante.classe_naipe == 'Espada':
+                dano_base -= 1
+                self.definir_mensagem("Redução Espada: -1 dano!")
+            
+            jogador_atacante.marcadores = max(0, jogador_atacante.marcadores - dano_base)
+            self.definir_mensagem(f"{jogador_defensor.nome} vence! {jogador_atacante.nome} perde {dano_base} marcadores.")
+            
+        else:  # ambos_perdem
+            jogador_atacante.marcadores = max(0, jogador_atacante.marcadores - 1)
+            jogador_defensor.marcadores = max(0, jogador_defensor.marcadores - 1)
+            self.definir_mensagem(f"Mediador vence! Ambos perdem 1 marcador.")
+    
+    def verificar_fim_jogo(self):
+        for jogador in self.jogadores:
+            if jogador.marcadores <= 0:
+                return jogador
+        return None
+    
+    def jogar_turno(self):
+        self.turno += 1
+        
+        # Determinar atacante e defensor
+        atacante = self.jogadores[self.atacante_idx]
+        defensor = self.jogadores[1 - self.atacante_idx]
+        
+        # Fase de preparação - comprar cartas
+        self.comprar_cartas_turno()
+        
+        # Se for IA, jogar automaticamente
+        if atacante.ia:
+            carta_atacante = atacante.escolher_carta_ia("atacante", self)
+            if carta_atacante:
+                atacante.descartar_carta(carta_atacante)
+                atacante.carta_jogada = carta_atacante
+                self.definir_mensagem(f"{atacante.nome} (Atacante) jogou {carta_atacante}")
+        
+        if defensor.ia and atacante.carta_jogada:
+            carta_defensor = defensor.escolher_carta_ia("defensor", self)
+            if carta_defensor:
+                defensor.descartar_carta(carta_defensor)
+                defensor.carta_jogada = carta_defensor
+                self.definir_mensagem(f"{defensor.nome} (Defensor) jogou {carta_defensor}")
+        
+        # Se ambos jogaram, revelar mediador e resolver
+        if atacante.carta_jogada and defensor.carta_jogada and not self.mediador_carta:
+            self.revelar_mediador()
+            
+            # Resolver disputa
+            resultado = self.resolver_disputa(atacante.carta_jogada, defensor.carta_jogada, atacante, defensor)
+            
+            if resultado:
+                self.aplicar_resultado(resultado, atacante, defensor)
+                
+                # Verificar fim de jogo
+                perdedor = self.verificar_fim_jogo()
+                if perdedor:
+                    self.estado = "fim"
+                    vencedor = self.jogadores[1 - self.jogadores.index(perdedor)]
+                    self.definir_mensagem(f"{vencedor.nome} VENCEU O JOGO!", 5000)
+                
+                # Limpar para próximo turno
+                atacante.carta_jogada = None
+                defensor.carta_jogada = None
+                self.mediador_carta = None
+                
+                # Alternar atacante
+                self.atacante_idx = 1 - self.atacante_idx
+
+class Interface:
+    def __init__(self, jogo):
+        self.jogo = jogo
+        self.imagens = carregar_imagens()
+        self.botoes = {}
+        self.criar_botoes()
+    
+    def criar_botoes(self):
+        # Botões do menu principal
+        self.botoes['single_player'] = {
+            'rect': pygame.Rect(LARGURA//2 - 100, ALTURA//2 - 50, 200, 50),
+            'imagem': self.imagens['btn_novo_jogo'],
+            'acao': lambda: self.iniciar_jogo(True)
+        }
+        
+        self.botoes['multiplayer'] = {
+            'rect': pygame.Rect(LARGURA//2 - 100, ALTURA//2 + 50, 200, 50),
+            'imagem': self.imagens['btn_novo_jogo'],
+            'acao': lambda: self.iniciar_jogo(False)
+        }
+        
+        # Botões durante o jogo
+        self.botoes['jogar_carta'] = {
+            'rect': pygame.Rect(LARGURA - 220, ALTURA - 100, 200, 50),
+            'imagem': self.imagens['btn_jogar'],
+            'acao': self.jogar_carta_selecionada
+        }
+        
+        self.botoes['passar'] = {
+            'rect': pygame.Rect(LARGURA - 220, ALTURA - 160, 200, 50),
+            'imagem': self.imagens['btn_passar'],
+            'acao': self.passar_vez
+        }
+        
+        self.botoes['menu'] = {
+            'rect': pygame.Rect(20, ALTURA - 60, 200, 50),
+            'imagem': self.imagens['btn_menu'],
+            'acao': self.voltar_menu
+        }
+    
+    def iniciar_jogo(self, single_player):
+        self.jogo.modo_single_player = single_player
+        
+        # Criar jogadores
+        jogador1 = self.jogo.adicionar_jogador("Jogador 1")
+        
+        if single_player:
+            jogador2 = self.jogo.adicionar_jogador("IA", True)
+            # IA constrói personagem automaticamente
+            self.jogo.construir_personagem_automatico(jogador2)
+        else:
+            jogador2 = self.jogo.adicionar_jogador("Jogador 2")
+        
+        # Jogador 1 constrói personagem
+        self.jogo.estado = "construcao"
+        self.construir_personagem_interface(jogador1)
+    
+    def construir_personagem_interface(self, jogador):
+        # Implementação simplificada - na prática, você precisaria de uma interface mais elaborada
+        cartas_construcao = [self.jogo.baralho.comprar() for _ in range(8)]
+        
+        # Para simplificar, atribuir automaticamente
+        atributos = ['Manipulação', 'Criação', 'Controle', 'Combate']
+        for atributo in atributos:
+            if cartas_construcao:
+                jogador.definir_atributo(atributo, cartas_construcao.pop(0))
+        
+        if cartas_construcao:
+            jogador.definir_classe(cartas_construcao.pop(0))
+        
+        jogador.mao = cartas_construcao
+        jogador.aplicar_bonus_classe()
+        
+        self.jogo.estado = "jogo"
+        self.jogo.definir_mensagem("Personagem construído! Iniciando jogo...")
+    
+    def jogar_carta_selecionada(self):
+        if self.jogo.carta_selecionada and self.jogo.estado == "jogo":
+            jogador_atual = self.jogo.jogadores[self.jogo.atacante_idx]
+            
+            if not jogador_atual.ia and self.jogo.carta_selecionada in jogador_atual.mao:
+                jogador_atual.descartar_carta(self.jogo.carta_selecionada)
+                jogador_atual.carta_jogada = self.jogo.carta_selecionada
+                self.jogo.definir_mensagem(f"{jogador_atual.nome} jogou {self.jogo.carta_selecionada}")
+                self.jogo.carta_selecionada = None
+                
+                # Se for multiplayer, verificar se ambos jogaram
+                if not self.jogo.modo_single_player:
+                    atacante = self.jogo.jogadores[self.jogo.atacante_idx]
+                    defensor = self.jogo.jogadores[1 - self.jogo.atacante_idx]
+                    
+                    if atacante.carta_jogada and defensor.carta_jogada:
+                        self.jogo.revelar_mediador()
+                        resultado = self.jogo.resolver_disputa(
+                            atacante.carta_jogada, defensor.carta_jogada, atacante, defensor
+                        )
+                        
+                        if resultado:
+                            self.jogo.aplicar_resultado(resultado, atacante, defensor)
+                            
+                            perdedor = self.jogo.verificar_fim_jogo()
+                            if perdedor:
+                                self.jogo.estado = "fim"
+                                vencedor = self.jogo.jogadores[1 - self.jogo.jogadores.index(perdedor)]
+                                self.jogo.definir_mensagem(f"{vencedor.nome} VENCEU O JOGO!", 5000)
+                            
+                            atacante.carta_jogada = None
+                            defensor.carta_jogada = None
+                            self.jogo.mediador_carta = None
+                            self.jogo.atacante_idx = 1 - self.jogo.atacante_idx
+    
+    def passar_vez(self):
+        # Implementação do passar vez
+        self.jogo.definir_mensagem("Você passou a vez!")
+        self.jogo.atacante_idx = 1 - self.jogo.atacante_idx
+    
+    def voltar_menu(self):
+        self.jogo.estado = "menu"
+        self.jogo = Jogo()  # Reiniciar jogo
+    
+    def desenhar_menu(self):
+        TELA.blit(self.imagens['background'], (0, 0))
+        
+        # Título
+        titulo = FONTE_TITULO.render("DUELO DE INFLUÊNCIAS", True, DOURADO)
+        TELA.blit(titulo, (LARGURA//2 - titulo.get_width()//2, 100))
+        
+        # Botões
+        for nome, botao in self.botoes.items():
+            if nome in ['single_player', 'multiplayer']:
+                TELA.blit(botao['imagem'], botao['rect'])
+                
+                texto = "UM JOGADOR" if nome == 'single_player' else "DOIS JOGADORES"
+                texto_surf = FONTE_MEDIA.render(texto, True, BRANCO)
+                TELA.blit(texto_surf, (botao['rect'].centerx - texto_surf.get_width()//2, 
+                                      botao['rect'].centery - texto_surf.get_height()//2))
+    
+    def desenhar_jogo(self):
+        TELA.blit(self.imagens['background'], (0, 0))
+        
+        # Informações dos jogadores
+        jogador1 = self.jogo.jogadores[0]
+        jogador2 = self.jogo.jogadores[1]
+        
+        # Jogador 1 (embaixo)
+        self.desenhar_jogador(jogador1, 100, ALTURA - 200, 0)
+        
+        # Jogador 2 (em cima)
+        self.desenhar_jogador(jogador2, LARGURA - 400, 100, 1)
+        
+        # Área central - cartas em jogo
+        self.desenhar_area_central()
+        
+        # Botões
+        for nome, botao in self.botoes.items():
+            if nome in ['jogar_carta', 'passar', 'menu']:
+                TELA.blit(botao['imagem'], botao['rect'])
+        
+        # Mensagem
+        if self.jogo.mensagem:
+            mensagem_surf = FONTE_MEDIA.render(self.jogo.mensagem, True, BRANCO)
+            TELA.blit(mensagem_surf, (LARGURA//2 - mensagem_surf.get_width()//2, 50))
+    
+    def desenhar_jogador(self, jogador, x, y, idx):
+        # Fundo do jogador
+        pygame.draw.rect(TELA, CINZA_ESCURO, (x, y, 300, 180))
+        pygame.draw.rect(TELA, PRETO, (x, y, 300, 180), 2)
+        
+        # Nome e marcadores
+        nome_surf = FONTE_MEDIA.render(jogador.nome, True, BRANCO)
+        TELA.blit(nome_surf, (x + 10, y + 10))
+        
+        marcadores_surf = FONTE_MEDIA.render(f"Marcadores: {jogador.marcadores}", True, BRANCO)
+        TELA.blit(marcadores_surf, (x + 10, y + 50))
+        
+        # Classe
+        if jogador.classe_naipe:
+            classe_surf = FONTE_PEQUENA.render(f"Classe: {jogador.classe_naipe}", True, BRANCO)
+            TELA.blit(classe_surf, (x + 10, y + 90))
+        
+        # Cartas na mão
+        if idx == 0 or not jogador.ia:  # Mostrar mão do jogador humano
+            for i, carta in enumerate(jogador.mao):
+                carta_x = x + 10 + i * 60
+                carta_y = y + 120
+                
+                # Desenhar carta
+                self.desenhar_carta(carta, carta_x, carta_y, 50, 80)
+                
+                # Destacar se selecionada
+                if carta == self.jogo.carta_selecionada:
+                    pygame.draw.rect(TELA, AMARELO, (carta_x-2, carta_y-2, 54, 84), 2)
+        
+        # Carta jogada
+        if jogador.carta_jogada:
+            carta_jogada_x = x + 150 if idx == 0 else x + 150
+            carta_jogada_y = y - 100 if idx == 1 else y + 200
+            
+            self.desenhar_carta(jogador.carta_jogada, carta_jogada_x, carta_jogada_y, 80, 120)
+            
+            texto = "Atacante" if self.jogo.atacante_idx == idx else "Defensor"
+            texto_surf = FONTE_PEQUENA.render(texto, True, BRANCO)
+            TELA.blit(texto_surf, (carta_jogada_x, carta_jogada_y - 20))
+    
+    def desenhar_area_central(self):
+        centro_x, centro_y = LARGURA // 2, ALTURA // 2
+        
+        # Carta do mediador
+        if self.jogo.mediador_carta:
+            self.desenhar_carta(self.jogo.mediador_carta, centro_x - 50, centro_y - 75, 100, 150)
+            
+            mediador_texto = FONTE_MEDIA.render("MEDIADOR", True, BRANCO)
+            TELA.blit(mediador_texto, (centro_x - mediador_texto.get_width()//2, centro_y - 130))
+        
+        # Turno atual
+        turno_texto = FONTE_MEDIA.render(f"Turno: {self.jogo.turno}", True, BRANCO)
+        TELA.blit(turno_texto, (centro_x - turno_texto.get_width()//2, centro_y + 100))
+    
+    def desenhar_carta(self, carta, x, y, largura, altura):
+        # Criar uma representação visual da carta
+        superficie = pygame.Surface((largura, altura))
+        
+        # Cor baseada no naipe
+        if carta.naipe == 'Ouros':
+            cor = DOURADO
+        elif carta.naipe == 'Espadas':
+            cor = CINZA
+        elif carta.naipe == 'Paus':
+            cor = (100, 70, 30)  # Marrom
+        elif carta.naipe == 'Copas':
+            cor = VERMELHO
+        else:  # Curinga
+            cor = (160, 40, 200)  # Roxo
+        
+        superficie.fill(BRANCO)
+        pygame.draw.rect(superficie, cor, (5, 5, largura-10, altura-10), 0)
+        pygame.draw.rect(superficie, PRETO, (5, 5, largura-10, altura-10), 2)
+        
+        # Texto do valor
+        texto = FONTE_PEQUENA.render(str(carta.nome), True, PRETO)
+        texto_rect = texto.get_rect(center=(largura//2, altura//3))
+        superficie.blit(texto, texto_rect)
+        
+        # Texto do naipe
+        naipe_texto = FONTE_PEQUENA.render(carta.naipe.upper(), True, PRETO)
+        naipe_rect = naipe_texto.get_rect(center=(largura//2, altura*2//3))
+        superficie.blit(naipe_texto, naipe_rect)
+        
+        TELA.blit(superficie, (x, y))
+    
+    def desenhar_tela(self):
+        if self.jogo.estado == "menu":
+            self.desenhar_menu()
+        elif self.jogo.estado in ["construcao", "jogo", "fim"]:
+            self.desenhar_jogo()
+    
+    def processar_eventos(self):
+        for evento in pygame.event.get():
+            if evento.type == pygame.QUIT:
+                return False
+            
+            if evento.type == pygame.MOUSEBUTTONDOWN:
+                pos = pygame.mouse.get_pos()
+                
+                # Verificar clique em botões
+                for nome, botao in self.botoes.items():
+                    if botao['rect'].collidepoint(pos):
+                        botao['acao']()
+                        break
+                else:
+                    # Verificar clique em cartas
+                    if self.jogo.estado == "jogo":
+                        jogador_atual = self.jogo.jogadores[self.jogo.atacante_idx]
+                        
+                        if not jogador_atual.ia:
+                            for i, carta in enumerate(jogador_atual.mao):
+                                carta_rect = pygame.Rect(100 + i * 60, ALTURA - 200 + 120, 50, 80)
+                                if carta_rect.collidepoint(pos):
+                                    self.jogo.carta_selecionada = carta
+                                    break
+        
+        # Atualizar mensagem
+        if self.jogo.mensagem_tempo > 0:
+            self.jogo.mensagem_tempo -= 1
+        else:
+            self.jogo.mensagem = ""
+        
+        # Processar turno da IA
+        if (self.jogo.estado == "jogo" and self.jogo.modo_single_player and 
+            self.jogo.jogadores[self.jogo.atacante_idx].ia):
+            self.jogo.jogar_turno()
+        
+        return True
+
+# Função principal
+def main():
+    clock = pygame.time.Clock()
+    jogo = Jogo()
+    interface = Interface(jogo)
+    
+    executando = True
+    while executando:
+        executando = interface.processar_eventos()
+        interface.desenhar_tela()
+        pygame.display.flip()
+        clock.tick(60)
+    
+    pygame.quit()
+    sys.exit()
+
+if __name__ == "__main__":
+    main()
